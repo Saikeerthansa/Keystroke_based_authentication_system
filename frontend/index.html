@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Keystroke Authentication</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        .feedback { margin-top: 20px; }
+        .badges { margin-top: 10px; }
+        .badge { display: inline-block; background: #4caf50; color: #fff; padding: 5px 10px; border-radius: 5px; margin-right: 5px; }
+    </style>
+</head>
+<body>
+    <h2>Keystroke Authentication System</h2>
+    <p>Type the password: <b>.tie5Roanl</b></p>
+    <input id="keystrokeInput" type="password" maxlength="10" autocomplete="off" autofocus>
+    <label for="modelSelect" style="margin-left:15px;">Model:</label>
+    <select id="modelSelect">
+        <option value="rf">Random Forest</option>
+        <option value="knn">KNN</option>
+        <option value="svm">SVM</option>
+        <option value="lgbm">LightGBM</option>
+    </select>
+    <button onclick="submitKeystrokes()">Authenticate</button>
+    <div class="feedback" id="feedback"></div>
+    <div class="badges" id="badges"></div>
+    <div id="timingDebug" style="margin-top:10px;color:#888;"></div>
+    <script>
+        let timings = [];
+        let lastTime = null;
+        let lastLen = 0;
+        const input = document.getElementById('keystrokeInput');
+        input.addEventListener('input', function(e) {
+            const now = performance.now();
+            // Reset if cleared or backspaced
+            if (input.value.length === 0 || input.value.length < lastLen) {
+                timings = [];
+                lastTime = null;
+                lastLen = 0;
+                document.getElementById('timingDebug').innerText = `Intervals captured: 0`;
+                return;
+            }
+            if (input.value.length > lastLen) {
+                if (lastTime !== null) {
+                    timings.push(now - lastTime);
+                }
+                lastTime = now;
+            }
+            lastLen = input.value.length;
+            document.getElementById('timingDebug').innerText = `Intervals captured: ${timings.length}`;
+        });
+        function submitKeystrokes() {
+            if (input.value !== '.tie5Roanl') {
+                document.getElementById('feedback').innerText = 'Incorrect password.';
+                return;
+            }
+            // Pad timings to 32 features (with zeros if needed)
+            let paddedTimings = timings.slice(0, 32);
+            while (paddedTimings.length < 32) {
+                paddedTimings.push(0);
+            }
+            const model = document.getElementById('modelSelect').value;
+            fetch('/authenticate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ features: paddedTimings, model: model })
+            })
+            .then(async res => {
+                let data;
+                try {
+                    data = await res.json();
+                } catch (e) {
+                    throw new Error('Invalid JSON response');
+                }
+                if (!res.ok) {
+                    throw new Error(data.error || 'Authentication failed.');
+                }
+                return data;
+            })
+            .then(data => {
+                document.getElementById('feedback').innerText =
+                    `Predicted User: ${data.user_pred}\nConsistency Score: ${data.consistency_score.toFixed(3)}\n` +
+                    (data.stress_detected ? 'Stress Detected! Extra authentication required.\n' : '') +
+                    data.feedback;
+                document.getElementById('badges').innerHTML =
+                    (data.badges || []).map(b => `<span class='badge'>${b}</span>`).join(' ');
+                // Reset for next attempt
+                timings = [];
+                input.value = '';
+                input.focus();
+                document.getElementById('timingDebug').innerText = '';
+            })
+            .catch(err => {
+                document.getElementById('feedback').innerText = 'Error: ' + err.message;
+            });
+        }
+    </script>
+</body>
+</html>
